@@ -13,7 +13,7 @@ add_library(kast_election election/election.cpp election/codec.cpp election/stat
 target_include_directories(kast_election PUBLIC election)
 target_link_libraries(kast_election PUBLIC kast_crypto)
 
-add_library(kast_storage storage/store.cpp)
+add_library(kast_storage storage/store.cpp storage/files.cpp storage/backup.cpp)
 target_include_directories(kast_storage PUBLIC storage)
 target_link_libraries(kast_storage PUBLIC kast_election)
 

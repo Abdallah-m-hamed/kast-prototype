@@ -1,6 +1,8 @@
 #include <fstream>
 #include <unistd.h>
+#include <sstream>
 #include <iostream>
+#include "backup.hpp"
 #include "codec.hpp"
 #include "store.hpp"
 using namespace kast::election;
@@ -80,6 +82,40 @@ int main() {
     check(throws([&] { st.move(State::Open); }), "closed voting cannot reopen");
     st.move(State::Aborted);
     check(throws([&] { st.move(State::TallyPublished); }), "aborted election stays aborted");
+    // moving to another device
+    using namespace kast::storage;
+    const Account me{"g@x", guard, box};
+    saveAccount(root, me);
+    check(throws([&] { saveAccount(root, me); }), "account is never overwritten");
+    st.saveProofState("one-time");
+    const fs::path file = root.string() + ".bak", other = root.string() + "-new", bad = root.string() + "-bad.bak";
+    const std::string password = "correct horse battery";
+    check(throws([&] { exportBackup(root, file, "short"); }), "short password is refused");
+    exportBackup(root, file, password);
+    std::stringstream raw; raw << std::ifstream(file, std::ios::binary).rdbuf();
+    const std::string sealed = raw.str();
+    check(sealed.find(secret.substr(0, 64)) == std::string::npos && sealed.find(guard.secret) == std::string::npos,
+          "no secret is readable in the backup");
+    check(throws([&] { importBackup(other, file, "wrong password 123"); }) && !fs::exists(other), "wrong password changes nothing");
+    std::string changed = sealed; changed[changed.size() / 2] ^= 1;
+    std::ofstream(bad, std::ios::binary) << changed;
+    check(throws([&] { importBackup(other, bad, password); }) && !fs::exists(other), "changed file is refused");
+    importBackup(other, file, password);
+    check(loadAccount(other).signing.secret == guard.secret, "account keys are restored");
+    Store moved(other, m, sig);
+    check(moved.secret() == secret && moved.state() == State::Aborted && moved.ballots().size() == 2,
+          "election data is restored");
+    check(openShare(m, c, moved.share(1), 1, loadAccount(other).encryption.secret) == cb->shareFor(secret, 1),
+          "restored key opens the stored share");
+    check(throws([&] { moved.approve({c, board.voters}, {b0, b2}, 1, guard.secret); }), "the approved record moves too");
+    check(throws([&] { moved.takeProofState(); }), "one-time value is not copied");
+    check(!throws([&] { importBackup(other, file, password); }), "importing the same file again is harmless");
+    const fs::path third = root.string() + "-third";
+    saveAccount(third, {"x@x", kc::newSigningKey(), kc::newEncryptionKey()});
+    check(throws([&] { importBackup(third, file, password); }) && loadAccount(third).name == "x@x"
+          && !fs::exists(third / electionId(m)), "another account is never replaced");
+    for (const fs::path& p : {file, other, bad, third}) fs::remove_all(p);
+
     std::ofstream(dir / "manifest") << "broken";
     check(throws([&] { Store again(root, m, sig); }), "changed manifest file is detected");
     fs::remove_all(root);

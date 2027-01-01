@@ -44,6 +44,11 @@ Old and new data formats do not work together.
 - Linux/POSIX only. Secrets are readable by the owner only but not encrypted.
 - Only one program at a time should use a store.
 
+## Moving to another device
+- The backup is locked with scrypt and AES-256-GCM. A weak password can be guessed.
+- Export when you move, not long before: an old backup does not know about later approvals.
+- After importing, stop using the old device for that election.
+
 ## Election rules: open points
 - Not anonymous: each ballot is signed with the voter's own key. Blind credentials must replace this.
 - Public keys in the manifest must be checked by people (compare fingerprints); nothing does that yet.
