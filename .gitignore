@@ -5,3 +5,4 @@ outbox/
 parts/
 *.log
 cmake-build-*/
+.idea/
