@@ -1,0 +1,7 @@
+build/
+net/
+private/
+outbox/
+parts/
+*.log
+cmake-build-*/

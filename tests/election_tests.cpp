@@ -1,0 +1,89 @@
+#include <iostream>
+#include "election.hpp"
+using namespace kast::election;
+namespace kc = kast::crypto;
+
+static int passed = 0, failed = 0;
+static void check(bool ok, const char* name) {
+    (ok ? passed : failed)++;
+    std::cout << (ok ? "PASS  " : "FAIL  ") << name << '\n';
+}
+template <class F> static bool throws(F f) { try { f(); } catch (const std::exception&) { return true; } return false; }
+
+int main() {
+    auto cb = kc::makeOpenSslBackend();
+    auto admin = kc::newSigningKey();
+    std::vector<kc::SigningKey> gk, vk;
+    Manifest m{"vote", {"admin", admin.publicKey}, {}, {}, {{"Q", {"yes", "no"}, 1}}, 2, 3};
+    for (int i = 0; i < 3; ++i) { gk.push_back(kc::newSigningKey()); m.guardians.push_back({"g" + std::to_string(i), gk[i].publicKey}); }
+    for (int i = 0; i < 4; ++i) { vk.push_back(kc::newSigningKey()); m.voters.push_back({"v" + std::to_string(i), vk[i].publicKey}); }
+
+    const Blob signature = signManifest(m, admin.secret);
+    check(checkManifest(m, signature), "signed manifest verifies");
+    Manifest changed = m; changed.threshold = 1;
+    check(!checkManifest(changed, signature), "changed manifest is rejected");
+
+    const kc::Setup s{electionId(m), 3, 2};
+    std::vector<Blob> secrets; std::vector<Signed> c; Blobs bodies;
+    for (int i = 1; i <= 3; ++i) {
+        secrets.push_back(cb->newSecret(2));
+        bodies.push_back(cb->publicCommitments(s, i, secrets.back()));
+        c.push_back(signCommitments(m, i, bodies.back(), gk[i - 1].secret));
+    }
+
+    std::cout << "\n-- attack: collector replaces the election key --\n";
+    std::vector<Signed> fake;
+    for (int i = 1; i <= 3; ++i)
+        fake.push_back(signCommitments(m, i, cb->publicCommitments(s, i, cb->newSecret(2)), admin.secret));
+    check(throws([&] { makeBallot(m, fake, 0, {{0}}, vk[0].secret); }), "voter refuses keys the guardians did not sign");
+
+    std::cout << "\n-- attack: collector picks or adds ballots --\n";
+    std::vector<Ballot> record{makeBallot(m, c, 0, {{0}}, vk[0].secret), makeBallot(m, c, 1, {{1}}, vk[1].secret),
+                               makeBallot(m, c, 2, {{0}}, vk[2].secret)};
+    check(checkBallot(m, c, record[0]), "honest ballot verifies");
+    check(throws([&] { checkRecord(m, c, {record[0]}); }), "record with one ballot is refused");
+    check(throws([&] { checkRecord(m, c, {record[0], record[0], record[0]}); }), "repeated ballot is refused");
+    auto stuffed = record; stuffed.push_back(makeBallot(m, c, 3, {{1}}, admin.secret));
+    check(throws([&] { checkRecord(m, c, stuffed); }), "ballot signed by the collector is refused");
+    Ballot copy = record[0]; copy.voter = 3;
+    copy.signature = makeBallot(m, c, 3, {{1}}, vk[3].secret).signature;
+    check(!checkBallot(m, c, copy), "copied ballot is refused");
+
+    auto other = record; other[2] = makeBallot(m, c, 3, {{1}}, vk[3].secret);
+    Blob state1, state2, state3;
+    std::vector<std::pair<int, Signed>> approvals{{1, approveRecord(m, c, record, 1, gk[0].secret, state1)}};
+    check(throws([&] { approvedTally(m, c, record, approvals); }), "one approval is not enough");
+    check(throws([&] { approveRecord(m, c, other, 1, gk[0].secret, state1); }), "guardian approves only one record");
+    approvals.push_back({2, approveRecord(m, c, record, 2, gk[1].secret, state2)});
+    check(throws([&] { approvedTally(m, c, other, approvals); }), "approvals do not carry over to another record");
+
+    std::cout << "\n-- attack: second invite to reuse a guardian secret --\n";
+    Manifest second = m; second.guardians[0] = {"intruder", kc::newSigningKey().publicKey};
+    check(electionId(second) != electionId(m), "second manifest gets another election id");
+    check(!cb->checkCommitments({electionId(second), 3, 2}, 2, c[1].body), "first election's data does not work in it");
+
+    std::cout << "\n-- whole election --\n";
+    const Blob tally = approvedTally(m, c, record, approvals);
+    std::vector<kc::GuardianKeys> keys;
+    for (int me = 1; me <= 3; ++me) {
+        kc::GuardianKeys k{me, secrets[me - 1], {}, bodies};
+        for (auto& secret : secrets) k.shares.push_back(cb->shareFor(secret, me));
+        keys.push_back(k);
+    }
+    const std::vector<int> set{1, 3};
+    Blobs states, reveals, commits, partials, responses;
+    for (int i : set) {
+        auto p = cb->startProof(tally);
+        states.push_back(p.state); reveals.push_back(p.reveal);
+        commits.push_back(cb->commit(s, i, p.reveal));
+        partials.push_back(cb->partialDecrypt(s, keys[i - 1], tally));
+    }
+    for (std::size_t j = 0; j < set.size(); ++j)
+        responses.push_back(cb->respond(s, keys[set[j] - 1], states[j], tally, set, commits, partials, reveals));
+    std::vector<std::size_t> totals; int bad = 0;
+    check(cb->combine(s, bodies, tally, set, commits, partials, reveals, responses, record.size(), totals, bad)
+          && totals == std::vector<std::size_t>{2, 1}, "result is yes 2, no 1");
+
+    std::cout << '\n' << passed << " passed, " << failed << " failed\n";
+    return failed ? 1 : 0;
+}

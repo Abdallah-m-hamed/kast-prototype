@@ -1,0 +1,38 @@
+# KAST
+
+New codebase. Demo only: not compatible with ElectionGuard, not for real elections.
+
+## Status
+Done: crypto layer, election rules, state machine and saving to disk, with tests. Not done yet: encrypted shares, XMPP, CLI.
+
+## Build and test
+    cmake -S . -B build && cmake --build build
+    ctest --test-dir build --output-on-failure
+
+## Changes from the prototype
+- Schnorr proof for every guardian coefficient.
+- The election context is part of every proof.
+- Each guardian's decryption proof is checked separately, so a bad one is named.
+- Guardians compute the decryption challenge themselves; the collector sends none.
+- Fixed-width number encoding and constant-time exponentiation.
+Old and new data formats do not work together.
+
+## What the caller must do
+- Use a context that is unique per election, and a ballot tag tied to one voter's credential.
+- Verify every ballot and reject repeats before tallying.
+- Use a proof state once, and delete it before sending the response.
+- Compute the joint key from the commitments; never accept it from the collector.
+
+## Limits
+- Secrets are held in std::string and are not wiped.
+- Only exponentiation is constant-time; other BIGNUM operations are not.
+- Not independently reviewed.
+
+## Storage
+- Linux/POSIX only. Secrets are readable by the owner only but not encrypted.
+- Only one program at a time should use a store.
+
+## Election rules: open points
+- Not anonymous: each ballot is signed with the voter's own key. Blind credentials must replace this.
+- Public keys in the manifest must be checked by people (compare fingerprints); nothing does that yet.
+- The collector can still leave ballots out. With a low minBallots, a small chosen record can expose a vote.
