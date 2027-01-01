@@ -28,6 +28,12 @@ add_executable(storage_tests tests/storage_tests.cpp)
 target_link_libraries(storage_tests PRIVATE kast_storage)
 add_test(NAME storage COMMAND storage_tests)
 
+# the offline simulation: OpenSSL only
+add_executable(kast_sim sim/main.cpp sim/record.cpp sim/play.cpp sim/world.cpp
+                        sim/bot_admin.cpp sim/bot_guardian.cpp sim/bot_voter.cpp)
+target_link_libraries(kast_sim PRIVATE kast_election)
+add_test(NAME simulation COMMAND kast_sim demo simulation-test.record)
+
 # networking is built only when QXmpp is found. Its test needs a server, so ctest does not run it
 find_package(QXmppQt6 QUIET)
 if(QXmppQt6_FOUND)

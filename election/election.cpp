@@ -67,6 +67,16 @@ Blob shareBody(const SealedShare& s) {
     Blob out; add(out, std::size_t(s.from)); add(out, std::size_t(s.to)); add(out, s.data); return out;
 }
 
+// the chosen options as 0/1, filled with placeholders so the total is always the limit
+std::vector<int> values(const Question& x, const std::vector<std::size_t>& picks) {
+    need(picks.size() <= std::size_t(x.limit), "too many choices");
+    std::vector<int> v(x.options.size() + x.limit, 0);
+    for (std::size_t p : picks) { need(p < x.options.size() && !v[p], "bad choice"); v[p] = 1; }
+    for (std::size_t i = picks.size(); i < std::size_t(x.limit); ++i)
+        v[x.options.size() + i - picks.size()] = 1;
+    return v;
+}
+
 bool ballotOk(const Manifest& m, const std::vector<Person>& voters, const Blob& listHash, const Blob& key, const Ballot& b) {
     if (b.voter >= voters.size() || b.pages.size() != m.questions.size()) return false;
     const Person& who = voters[b.voter];
@@ -165,25 +175,53 @@ std::vector<Person> openVoterList(const Manifest& m, const Signed& list) {
     return voters;
 }
 
-Ballot makeBallot(const Manifest& m, const Board& board, std::size_t voter,
-                  const std::vector<std::vector<std::size_t>>& picks, const Blob& voterSecret) {
+Prepared prepareBallot(const Manifest& m, const Board& board, std::size_t voter,
+                       const std::vector<std::vector<std::size_t>>& picks) {
     const Blob key = jointKey(m, board.commitments);
     const std::vector<Person> voters = openVoterList(m, board.voters);
     need(voter < voters.size() && picks.size() == m.questions.size(), "bad ballot");
-    Ballot b{voter, {}, ""};
+    Prepared out{{voter, {}, ""}, {}};
     for (std::size_t q = 0; q < picks.size(); ++q) {
-        const Question& x = m.questions[q];
-        need(picks[q].size() <= std::size_t(x.limit), "too many choices");
-        std::vector<int> v(x.options.size() + x.limit, 0);
-        for (std::size_t p : picks[q]) { need(p < x.options.size() && !v[p], "bad choice"); v[p] = 1; }
-        for (std::size_t i = picks[q].size(); i < std::size_t(x.limit); ++i)
-            v[x.options.size() + i - picks[q].size()] = 1;               // placeholders
-        b.pages.push_back(cb->encrypt(pageContext(m, voters[voter], q), key, v).ballot);
+        auto e = cb->encrypt(pageContext(m, voters[voter], q), key, values(m.questions[q], picks[q]));
+        out.ballot.pages.push_back(e.ballot);
+        out.openings.push_back(e.opening);
     }
+    return out;
+}
+
+void signBallot(const Manifest& m, const Board& board, Ballot& b, const Blob& voterSecret) {
     const Blob listHash = crypto::sha256Hex(board.voters.body);
-    b.signature = crypto::sign(voterSecret, message(m, "ballot", ballotBody(listHash, voter, b.pages)));
+    b.signature = crypto::sign(voterSecret, message(m, "ballot", ballotBody(listHash, b.voter, b.pages)));
+}
+
+Ballot makeBallot(const Manifest& m, const Board& board, std::size_t voter,
+                  const std::vector<std::vector<std::size_t>>& picks, const Blob& voterSecret) {
+    Ballot b = prepareBallot(m, board, voter, picks).ballot;
+    signBallot(m, board, b, voterSecret);
     return b;
 }
+
+bool checkOpened(const Manifest& m, const Board& board, const Prepared& p,
+                 const std::vector<std::vector<std::size_t>>& picks) {
+    try {
+        const Blob key = jointKey(m, board.commitments);
+        const std::vector<Person> voters = openVoterList(m, board.voters);
+        const Ballot& b = p.ballot;
+        if (b.voter >= voters.size() || b.pages.size() != m.questions.size() || p.openings.size() != b.pages.size()
+            || picks.size() != b.pages.size())
+            return false;
+        for (std::size_t q = 0; q < picks.size(); ++q) {
+            const Question& x = m.questions[q];
+            if (!cb->verifyBallot(pageContext(m, voters[b.voter], q), key, x.options.size() + x.limit, x.limit, b.pages[q])
+                || !cb->checkChallenge(key, {b.pages[q], p.openings[q]}, values(x, picks[q])))
+                return false;
+        }
+        return true;
+    }
+    catch (const std::exception&) { return false; }
+}
+
+Blob confirmationCode(const Manifest& m, const Ballot& b) { return cb->confirmationCode(electionId(m), b.pages); }
 
 bool checkBallot(const Manifest& m, const Board& board, const Ballot& b) {
     try {

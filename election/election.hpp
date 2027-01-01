@@ -68,6 +68,22 @@ Signed signVoterList(const Manifest& m, const std::vector<Person>& voters, const
 std::vector<Person> openVoterList(const Manifest& m, const Signed& list);
 
 // picks: for each question, the chosen option indexes
+// A ballot is prepared first, then either cast (signed) or challenged (opened). Never both.
+// openings prove the choices: they stay with the voter unless the ballot is challenged
+struct Prepared { Ballot ballot; Blobs openings; };
+
+Prepared prepareBallot(const Manifest& m, const Board& board, std::size_t voter,
+                       const std::vector<std::vector<std::size_t>>& picks);
+
+void signBallot(const Manifest& m, const Board& board, Ballot& b, const Blob& voterSecret);
+
+// a challenged ballot: does it really encrypt these picks?
+bool checkOpened(const Manifest& m, const Board& board, const Prepared& p,
+                 const std::vector<std::vector<std::size_t>>& picks);
+
+// depends only on the encrypted values, never on the choices
+Blob confirmationCode(const Manifest& m, const Ballot& b);
+
 Ballot makeBallot(const Manifest& m, const Board& board, std::size_t voter,
                   const std::vector<std::vector<std::size_t>>& picks, const Blob& voterSecret);
 
