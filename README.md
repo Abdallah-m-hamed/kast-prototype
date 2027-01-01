@@ -3,7 +3,7 @@
 New codebase. Demo only: not compatible with ElectionGuard, not for real elections.
 
 ## Status
-Done: crypto layer, election rules, state machine, saving to disk and encrypted guardian shares, with tests. Not done yet: complaints, XMPP, CLI.
+Done: crypto, election rules, join links, storage, backup and a first XMPP layer, with tests. Not done yet: complaints, CLI.
 
 ## Build and test
     cmake -S . -B build && cmake --build build
@@ -48,6 +48,15 @@ Old and new data formats do not work together.
 - The backup is locked with scrypt and AES-256-GCM. A weak password can be guessed.
 - Export when you move, not long before: an old backup does not know about later approvals.
 - After importing, stop using the old device for that election.
+
+## XMPP test
+Needs QXmpp, a running server and two accounts.
+
+    cmake -S . -B build -DCMAKE_PREFIX_PATH=$HOME/qxmpp-install && cmake --build build
+    KAST_A_PASS=... KAST_B_PASS=... KAST_CA=/path/to/server.crt ./build/net_test
+
+Optional: KAST_A, KAST_B (JIDs), KAST_HOST. Public data is readable by anyone who knows the JID.
+Not handled yet: reconnecting, retries, acknowledgements, replay protection for messages.
 
 ## Election rules: open points
 - Not anonymous: each ballot is signed with the voter's own key. Blind credentials must replace this.
