@@ -125,4 +125,16 @@ Roster decodeRoster(const Blob& text) {
     need(n <= text.size() - colon - 1, "bad roster");
     return {decodeVoters(text.substr(colon + 1, n)), decodeVoters(text.substr(colon + 1 + n))};
 }
+
+Blob encode(const JoinRequest& r) {
+    const Signed fields{r.election + r.code, encode(std::vector<Person>{r.voter})};
+    return encode(Signed{encode(fields), r.signature});
+}
+
+JoinRequest decodeJoinRequest(const Blob& text) {
+    const Signed outer = decodeSigned(text), fields = decodeSigned(outer.body);
+    const std::vector<Person> who = decodeVoters(fields.signature);
+    need(fields.body.size() == 96 && who.size() == 1, "bad join request");
+    return {fields.body.substr(0, 64), who[0], fields.body.substr(64), outer.signature};
+}
 }

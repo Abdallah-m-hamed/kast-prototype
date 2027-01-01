@@ -3,7 +3,8 @@
 New codebase. Demo only: not compatible with ElectionGuard, not for real elections.
 
 ## Status
-Done: crypto, election rules, join links, storage, backup and a first XMPP layer, with tests. Not done yet: complaints, CLI.
+Done: crypto, election rules, join links, storage, backup, XMPP layer and the CLI for account and election setup.
+Not done yet: key ceremony, voting, tally and results in the CLI; complaints.
 
 ## Build and test
     cmake -S . -B build && cmake --build build
@@ -48,6 +49,11 @@ Old and new data formats do not work together.
 - The backup is locked with scrypt and AES-256-GCM. A weak password can be guessed.
 - Export when you move, not long before: an old backup does not know about later approvals.
 - After importing, stop using the old device for that election.
+
+## Command line
+Built when QXmpp is found. Run `./build/kast` for menus or `./build/kast help` for commands.
+The XMPP account must exist on the server already. The password is asked each time (or KAST_PASSWORD for scripts).
+Data is kept in ~/.local/share/kast (change with KAST_HOME).
 
 ## XMPP test
 Needs QXmpp, a running server and two accounts.

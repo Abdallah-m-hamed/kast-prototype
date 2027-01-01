@@ -13,7 +13,6 @@
 #include <QXmppPubSubNodeConfig.h>
 #include <QXmppPubSubPublishOptions.h>
 #include <QXmppSendResult.h>
-#include <QXmppUtils.h>
 #include <deque>
 #include <optional>
 #include <stdexcept>
@@ -32,6 +31,8 @@ void need(bool ok, const std::string& why) {
 }
 
 QString q(const std::string& s) { return QString::fromStdString(s); }
+
+QString bare(const QString& jid) { return jid.section(QLatin1Char('/'), 0, 0); }
 
 QString toText(const std::string& data) { return QString::fromLatin1(QByteArray::fromStdString(data).toBase64()); }
 
@@ -99,7 +100,7 @@ Connection::Connection(const Login& login) : d(std::make_unique<Impl>()) {
     QObject::connect(&d->client, &QXmppClient::messageReceived, &d->client, [this](const QXmppMessage& m) {
         const QString body = m.body();
         if (!body.startsWith(QLatin1String(PREFIX)) || body.size() > MOST || d->inbox.size() >= 1000) return;
-        d->inbox.push_back({QXmppUtils::jidToBareJid(m.from()).toStdString(), fromText(body.mid(6))});
+        d->inbox.push_back({bare(m.from()).toStdString(), fromText(body.mid(6))});
         if (d->waiting) d->waiting->quit();
     });
 
@@ -124,7 +125,7 @@ void Connection::publish(const std::string& node, const std::string& data) {
     need(item.value.size() <= MOST, "payload too large");
     QXmppPubSubPublishOptions options;
     options.setAccessModel(QXmppPubSubPublishOptions::Open);
-    auto result = wait(d->pubsub->publishItem(QXmppUtils::jidToBareJid(d->jid), q(node), item, options));
+    auto result = wait(d->pubsub->publishItem(bare(d->jid), q(node), item, options));
     if (auto* e = std::get_if<QXmppError>(&result)) need(false, "publish failed: " + e->description.toStdString());
 }
 

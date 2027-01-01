@@ -23,7 +23,7 @@ bool allowed(const std::string& path) {
     if (path == "account") return true;
     if (path.size() < 66 || path.find_first_not_of("0123456789ABCDEF") != 64 || path[64] != '/') return false;
     const std::string rest = path.substr(65);
-    for (const char* name : {"manifest", "state", "roster", "voters", "secret", "approved"})
+    for (const char* name : {"manifest", "signature", "code", "state", "roster", "voters", "secret", "approved"})
         if (rest == name) return true;
     if (rest.compare(0, 7, "shares/") == 0) return digits(rest.substr(7));
     return rest.compare(0, 8, "ballots/") == 0 && digits(rest.substr(8));

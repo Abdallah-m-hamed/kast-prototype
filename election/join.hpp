@@ -35,5 +35,7 @@ void reject(Roster& roster, const std::string& name);
 bool inDomain(const std::string& domain, const std::string& jid);
 
 Blob encode(const Roster& r);
+Blob encode(const JoinRequest& r);
+JoinRequest decodeJoinRequest(const Blob& text);
 Roster decodeRoster(const Blob& text);
 }

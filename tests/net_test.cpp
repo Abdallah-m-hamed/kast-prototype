@@ -19,7 +19,11 @@ static void check(bool ok, const char* name) {
 static std::string env(const char* name, const std::string& other = "") {
     const char* v = std::getenv(name); return v ? v : other;
 }
-static bool refused(const Login& l) { try { Connection c(l); } catch (const std::exception&) { return true; } return false; }
+static bool refused(const Login& l) {
+    try { Connection c(l); }
+    catch (const std::exception& e) { std::cout << "      (" << e.what() << ")\n"; return true; }
+    return false;
+}
 
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
@@ -27,12 +31,12 @@ int main(int argc, char** argv) {
     const Login b{env("KAST_B", "bob@localhost"), env("KAST_B_PASS"), a.host, a.port, a.caFile};
     if (a.password.empty() || b.password.empty()) { std::cout << "set KAST_A_PASS and KAST_B_PASS\n"; return 2; }
     try {
+        // good logins first: a later refusal is then caused by the one thing that was changed
+        Connection alice(a), bob(b);
+        check(true, "both accounts signed in");
         Login bad = a; bad.password += "x";
         check(refused(bad), "wrong password is refused");
         if (!a.caFile.empty()) { Login noCa = a; noCa.caFile.clear(); check(refused(noCa), "untrusted certificate is refused"); }
-
-        Connection alice(a), bob(b);
-        check(true, "both accounts signed in");
 
         // alice: admin and guardian 1. bob: guardian 2 and voter
         auto cb = kc::makeOpenSslBackend();
