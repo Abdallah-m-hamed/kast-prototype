@@ -40,9 +40,9 @@ template <class T> T canonical(T value, const Blob& text) {
 
 Blob encode(const Manifest& m) {
     Blob out;
-    add(out, "kast-manifest-2"); add(out, m.title);
+    add(out, "kast-manifest-3"); add(out, m.title);
     add(out, m.admin.name); add(out, m.admin.publicKey); add(out, m.admin.encryptKey);
-    for (auto* list : {&m.guardians, &m.voters}) {
+    for (auto* list : {&m.guardians}) {
         add(out, list->size());
         for (auto& p : *list) { add(out, p.name); add(out, p.publicKey); add(out, p.encryptKey); }
     }
@@ -52,6 +52,8 @@ Blob encode(const Manifest& m) {
         for (auto& o : q.options) add(out, o);
     }
     add(out, std::size_t(m.threshold)); add(out, std::size_t(m.minBallots));
+    add(out, std::size_t(m.join.mode)); add(out, m.join.domain); add(out, std::to_string(m.join.expires));
+    add(out, std::size_t(m.join.maxVoters)); add(out, m.join.codeHash);
     return out;
 }
 
@@ -69,12 +71,18 @@ Blob encode(const SealedShare& s) {
     return out;
 }
 
+Blob encode(const std::vector<Person>& voters) {
+    Blob out; add(out, voters.size());
+    for (auto& p : voters) { add(out, p.name); add(out, p.publicKey); add(out, p.encryptKey); }
+    return out;
+}
+
 Manifest decodeManifest(const Blob& text) {
     Reader in(text); Manifest m;
-    if (in.field() != "kast-manifest-2") throw std::runtime_error("unknown manifest version");
+    if (in.field() != "kast-manifest-3") throw std::runtime_error("unknown manifest version");
     m.title = in.field();
     m.admin.name = in.field(); m.admin.publicKey = in.field(); m.admin.encryptKey = in.field();
-    for (auto* list : {&m.guardians, &m.voters}) {
+    for (auto* list : {&m.guardians}) {
         for (std::size_t n = in.number(); n; --n) { Person p; p.name = in.field(); p.publicKey = in.field(); p.encryptKey = in.field(); list->push_back(p); }
     }
     for (std::size_t n = in.number(1000); n; --n) {
@@ -83,6 +91,11 @@ Manifest decodeManifest(const Blob& text) {
         m.questions.push_back(q);
     }
     m.threshold = int(in.number()); m.minBallots = int(in.number());
+    m.join.mode = JoinMode(in.number(1)); m.join.domain = in.field();
+    const Blob when = in.field();
+    if (when.empty() || when.size() > 12 || when.find_first_not_of("0123456789") != Blob::npos) throw std::runtime_error("bad time");
+    m.join.expires = std::stoll(when);
+    m.join.maxVoters = int(in.number()); m.join.codeHash = in.field();
     in.end();
     return canonical(m, text);
 }
@@ -103,5 +116,12 @@ SealedShare decodeSealedShare(const Blob& text) {
     Reader in(text); SealedShare s;
     s.from = int(in.number(100)); s.to = int(in.number(100)); s.data = in.field(); s.signature = in.field(); in.end();
     return canonical(s, text);
+}
+
+std::vector<Person> decodeVoters(const Blob& text) {
+    Reader in(text); std::vector<Person> v;
+    for (std::size_t n = in.number(); n; --n) { Person p; p.name = in.field(); p.publicKey = in.field(); p.encryptKey = in.field(); v.push_back(p); }
+    in.end();
+    return canonical(v, text);
 }
 }

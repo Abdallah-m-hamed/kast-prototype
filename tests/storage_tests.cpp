@@ -20,15 +20,18 @@ int main() {
     auto admin = kc::newSigningKey(), guard = kc::newSigningKey();
     auto box = kc::newEncryptionKey();
     std::vector<kc::SigningKey> vk{kc::newSigningKey(), kc::newSigningKey(), kc::newSigningKey()};
-    Manifest m{"vote", {"admin", admin.publicKey}, {{"g", guard.publicKey, box.publicKey}}, {}, {{"Q", {"yes", "no"}, 1}}, 1, 2};
-    for (int i = 0; i < 3; ++i) m.voters.push_back({"v" + std::to_string(i), vk[i].publicKey});
+    Manifest m{"vote", {"admin@x", admin.publicKey}, {{"g", guard.publicKey, box.publicKey}}, {{"Q", {"yes", "no"}, 1}}, 1, 2,
+               {JoinMode::Approval, "", 0, 10, kc::sha256Hex("code")}};
+    std::vector<Person> voters;
+    for (int i = 0; i < 3; ++i) voters.push_back({"v" + std::to_string(i) + "@x", vk[i].publicKey});
     const Blob sig = signManifest(m, admin.secret);
 
     const kc::Setup s{electionId(m), 1, 1};
     const Blob secret = cb->newSecret(1);
     const std::vector<Signed> c{signCommitments(m, 1, cb->publicCommitments(s, 1, secret), guard.secret)};
-    const Ballot b0 = makeBallot(m, c, 0, {{0}}, vk[0].secret), b1 = makeBallot(m, c, 1, {{1}}, vk[1].secret),
-                 b2 = makeBallot(m, c, 2, {{1}}, vk[2].secret);
+    const Board board{c, signVoterList(m, voters, admin.secret)};
+    const Ballot b0 = makeBallot(m, board, 0, {{0}}, vk[0].secret), b1 = makeBallot(m, board, 1, {{1}}, vk[1].secret),
+                 b2 = makeBallot(m, board, 2, {{1}}, vk[2].secret);
 
     check(electionId(decodeManifest(encode(m))) == electionId(m), "manifest survives encoding");
     check(encode(decodeBallot(encode(b0))) == encode(b0), "ballot survives encoding");
@@ -43,13 +46,22 @@ int main() {
         check(st.state() == State::Created, "new election is CREATED");
         check(throws([&] { st.acceptBallot(c, b0); }), "no ballot before voting opens");
         check(throws([&] { st.move(State::Open); }), "steps cannot be skipped");
-        for (State to : {State::Configured, State::GuardianRegistration, State::KeyCeremony, State::KeyReady, State::Open}) st.move(to);
+        st.saveRoster({voters, {}});
+        for (State to : {State::Configured, State::GuardianRegistration, State::KeyCeremony, State::KeyReady}) st.move(to);
+        check(throws([&] { st.move(State::Open); }), "cannot open before the voter list is locked");
+        check(st.roster().voters.size() == 3, "roster is saved");
+        st.lockVoters(admin.secret);
+        check(throws([&] { st.saveRoster({}); }), "no change after the list is locked");
+        check(openVoterList(m, st.voterList()).size() == 3, "locked list is signed and readable");
+        st.move(State::Open);
+        // use the stored list, as a real voter would
+        check(st.voterList().body == board.voters.body, "stored list matches");
         st.acceptBallot(c, b0); st.acceptBallot(c, b1);
-        check(throws([&] { st.acceptBallot(c, makeBallot(m, c, 0, {{1}}, vk[0].secret)); }), "second ballot from a voter is rejected");
+        check(throws([&] { st.acceptBallot(c, makeBallot(m, board, 0, {{1}}, vk[0].secret)); }), "second ballot from a voter is rejected");
         st.saveSecret(secret);
         st.saveProofState("once");
         st.saveShare(sealShare(m, 1, 1, cb->shareFor(secret, 1), guard.secret));
-        st.approve(c, st.ballots(), 1, guard.secret);
+        st.approve(board, st.ballots(), 1, guard.secret);
     }
     // a restart: everything comes from disk
     Store st(root, m, sig);
@@ -58,8 +70,8 @@ int main() {
     check(st.ballots().size() == 2, "ballots survive a restart");
     check(st.secret() == secret && throws([&] { st.saveSecret("other"); }), "secret survives and is never overwritten");
     check(fs::status(dir / "secret").permissions() == (fs::perms::owner_read | fs::perms::owner_write), "secret is owner-only");
-    check(throws([&] { st.approve(c, {b0, b2}, 1, guard.secret); }), "no second record is approved after a restart");
-    check(!throws([&] { st.approve(c, {b1, b0}, 1, guard.secret); }), "same record can be approved again");
+    check(throws([&] { st.approve(board, {b0, b2}, 1, guard.secret); }), "no second record is approved after a restart");
+    check(!throws([&] { st.approve(board, {b1, b0}, 1, guard.secret); }), "same record can be approved again");
     check(openShare(m, c, st.share(1), 1, box.secret) == cb->shareFor(secret, 1), "sealed share survives a restart");
     check(throws([&] { st.saveShare(sealShare(m, 1, 1, "x", guard.secret)); }), "a received share is never overwritten");
     check(st.takeProofState() == "once" && throws([&] { st.takeProofState(); }), "proof state is used only once");

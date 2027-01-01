@@ -22,5 +22,7 @@ std::string seal(const std::string& recipient, const std::string& context, const
 
 std::string unseal(const std::string& secret, const std::string& context, const std::string& sealed);
 
+std::string randomHex(std::size_t bytes);
+
 std::string sha256Hex(const std::string& data);
 }

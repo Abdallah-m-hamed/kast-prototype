@@ -2,6 +2,7 @@
 #include <filesystem>
 #include <vector>
 #include "election.hpp"
+#include "join.hpp"
 #include "state.hpp"
 
 //=====================================================================================================
@@ -28,8 +29,14 @@ public:
     void saveShare(const election::SealedShare& s);
     election::SealedShare share(int from) const;
 
+    // collector: join requests, kept across restarts; no changes once voting is locked
+    election::Roster roster() const;
+    void saveRoster(const election::Roster& r);
+    election::Signed lockVoters(const Blob& adminSecret);   // signs and stores the final list, write once
+    election::Signed voterList() const;
+
     // stored before it is returned, so a restart cannot approve a second record
-    election::Signed approve(const std::vector<election::Signed>& commitments, const std::vector<election::Ballot>& record,
+    election::Signed approve(const election::Board& board, const std::vector<election::Ballot>& record,
                              int guardian, const Blob& guardianSecret);
 
     // collector: only while OPEN, one ballot per voter

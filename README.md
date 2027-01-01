@@ -28,6 +28,13 @@ Old and new data formats do not work together.
 - Only exponentiation is constant-time; other BIGNUM operations are not.
 - Not independently reviewed.
 
+## Joining with a link
+- Approval mode: a request waits until the admin accepts it.
+- Automatic mode: needs a server domain, a deadline and a maximum number of voters.
+- The admin locks and signs the voter list before voting opens. Guardians approve that list with the record.
+- Share the link over a channel voters trust. Anyone who gets it can ask to join.
+- The admin can still add fake voters: people should check the list.
+
 ## Guardian shares
 - X25519, HKDF-SHA256 and AES-256-GCM, signed with the sender's Ed25519 key. Not reviewed.
 - If a guardian's long-term encryption key is stolen, old shares sent to that guardian can be read.

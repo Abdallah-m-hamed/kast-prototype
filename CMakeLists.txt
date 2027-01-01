@@ -9,7 +9,7 @@ add_library(kast_crypto crypto/openssl_backend.cpp crypto/identity.cpp)
 target_include_directories(kast_crypto PUBLIC crypto)
 target_link_libraries(kast_crypto PUBLIC OpenSSL::Crypto)
 
-add_library(kast_election election/election.cpp election/codec.cpp election/state.cpp)
+add_library(kast_election election/election.cpp election/codec.cpp election/state.cpp election/join.cpp)
 target_include_directories(kast_election PUBLIC election)
 target_link_libraries(kast_election PUBLIC kast_crypto)
 

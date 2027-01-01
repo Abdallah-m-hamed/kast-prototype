@@ -120,6 +120,15 @@ std::string unseal(const std::string& secret, const std::string& context, const 
     return out;
 }
 
+std::string randomHex(std::size_t count) {
+    need(count > 0 && count <= 64);
+    std::string raw(count, '\0'), out;
+    need(RAND_bytes(bytes(raw), int(count)) == 1);
+    static const char* digits = "0123456789ABCDEF";
+    for (unsigned char c : raw) { out += digits[c >> 4]; out += digits[c & 15]; }
+    return out;
+}
+
 std::string sha256Hex(const std::string& data) {
     unsigned char d[EVP_MAX_MD_SIZE]; unsigned int len = 0;
     need(EVP_Digest(data.data(), data.size(), d, &len, EVP_sha256(), nullptr));

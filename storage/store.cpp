@@ -70,6 +70,7 @@ election::State Store::state() const { return election::parseState(read(dir / "s
 
 void Store::move(election::State to) {
     need(election::canMove(state(), to), "this step is not allowed in the current state");
+    need(to != election::State::Open || fs::exists(dir / "voters"), "lock the voter list before opening");
     write(dir / "state", election::name(to), false);
 }
 
@@ -97,18 +98,37 @@ election::SealedShare Store::share(int from) const {
     return election::decodeSealedShare(read(dir / "shares" / std::to_string(from)));
 }
 
-election::Signed Store::approve(const std::vector<election::Signed>& commitments, const std::vector<election::Ballot>& record,
+election::Roster Store::roster() const {
+    if (!fs::exists(dir / "roster")) return {};
+    return election::decodeRoster(read(dir / "roster"));
+}
+
+void Store::saveRoster(const election::Roster& r) {
+    need(!fs::exists(dir / "voters") && state() < election::State::Open, "the voter list is closed");
+    write(dir / "roster", election::encode(r), false);
+}
+
+election::Signed Store::voterList() const { return election::decodeSigned(read(dir / "voters")); }
+
+election::Signed Store::lockVoters(const Blob& adminSecret) {
+    need(state() < election::State::Open, "too late to lock the list");
+    const auto list = election::signVoterList(manifest(), roster().voters, adminSecret);
+    write(dir / "voters", election::encode(list), true);
+    return list;
+}
+
+election::Signed Store::approve(const election::Board& board, const std::vector<election::Ballot>& record,
                                 int guardian, const Blob& guardianSecret) {
     Blob approved = fs::exists(dir / "approved") ? read(dir / "approved") : "";
     const bool first = approved.empty();
-    auto out = election::approveRecord(manifest(), commitments, record, guardian, guardianSecret, approved);
+    auto out = election::approveRecord(manifest(), board, record, guardian, guardianSecret, approved);
     if (first) write(dir / "approved", approved, true);
     return out;
 }
 
 void Store::acceptBallot(const std::vector<election::Signed>& commitments, const election::Ballot& b) {
     need(state() == election::State::Open, "voting is not open");
-    need(election::checkBallot(manifest(), commitments, b), "ballot rejected");
+    need(election::checkBallot(manifest(), {commitments, voterList()}, b), "ballot rejected");
     write(dir / "ballots" / std::to_string(b.voter), election::encode(b), true);
 }
 
