@@ -24,6 +24,10 @@ public:
     void saveProofState(const Blob& state);         // write once
     Blob takeProofState();                          // deleted before it is returned: one use only
 
+    // received shares are kept sealed, one per sender
+    void saveShare(const election::SealedShare& s);
+    election::SealedShare share(int from) const;
+
     // stored before it is returned, so a restart cannot approve a second record
     election::Signed approve(const std::vector<election::Signed>& commitments, const std::vector<election::Ballot>& record,
                              int guardian, const Blob& guardianSecret);

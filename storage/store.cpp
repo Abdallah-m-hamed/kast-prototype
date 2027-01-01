@@ -58,7 +58,7 @@ Store::Store(const fs::path& root, const election::Manifest& m, const Blob& admi
     need(election::checkManifest(m, adminSignature), "manifest is not signed by its admin");
     ownerOnly(root);
     dir = root / election::electionId(m);
-    ownerOnly(dir); ownerOnly(dir / "ballots");
+    ownerOnly(dir); ownerOnly(dir / "ballots"); ownerOnly(dir / "shares");
     if (!fs::exists(dir / "manifest")) write(dir / "manifest", election::encode(m), true);
     need(election::electionId(manifest()) == dir.filename().string(), "stored manifest was changed");
     if (!fs::exists(dir / "state")) write(dir / "state", election::name(election::State::Created), true);
@@ -86,6 +86,15 @@ Blob Store::takeProofState() {
     need(::unlink(taken.c_str()) == 0, "cannot delete proof state");
     syncDir(dir);
     return out;
+}
+
+void Store::saveShare(const election::SealedShare& s) {
+    need(s.from >= 1 && s.from <= 100, "unknown sender");
+    write(dir / "shares" / std::to_string(s.from), election::encode(s), true);
+}
+
+election::SealedShare Store::share(int from) const {
+    return election::decodeSealedShare(read(dir / "shares" / std::to_string(from)));
 }
 
 election::Signed Store::approve(const std::vector<election::Signed>& commitments, const std::vector<election::Ballot>& record,

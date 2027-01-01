@@ -10,7 +10,8 @@ namespace kast::election {
 using crypto::Blob;
 using crypto::Blobs;
 
-struct Person { std::string name; Blob publicKey; };
+// publicKey checks signatures; encryptKey is for guardians only
+struct Person { std::string name; Blob publicKey; Blob encryptKey{}; };
 struct Question { std::string text; std::vector<std::string> options; int limit; };
 
 struct Manifest {
@@ -24,6 +25,7 @@ struct Manifest {
 
 struct Signed { Blob body, signature; };
 struct Ballot { std::size_t voter; Blobs pages; Blob signature; };
+struct SealedShare { int from, to; Blob data, signature; };
 
 // the id is the hash of the whole manifest: a different manifest is a different election
 std::string electionId(const Manifest& m);
@@ -36,6 +38,13 @@ Signed signCommitments(const Manifest& m, int guardian, const Blob& commitments,
 
 // built only from the guardians' signed commitments, never taken from the collector
 Blob jointKey(const Manifest& m, const std::vector<Signed>& commitments);
+
+// a key share for one guardian: encrypted to that guardian and signed by the sender
+SealedShare sealShare(const Manifest& m, int from, int to, const Blob& share, const Blob& senderSecret);
+
+// returns the share only if it is from that guardian, for me, unchanged and matches the commitments
+Blob openShare(const Manifest& m, const std::vector<Signed>& commitments, const SealedShare& s, int me,
+               const Blob& myDecryptSecret);
 
 // picks: for each question, the chosen option indexes
 Ballot makeBallot(const Manifest& m, const std::vector<Signed>& commitments, std::size_t voter,

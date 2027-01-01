@@ -3,7 +3,7 @@
 New codebase. Demo only: not compatible with ElectionGuard, not for real elections.
 
 ## Status
-Done: crypto layer, election rules, state machine and saving to disk, with tests. Not done yet: encrypted shares, XMPP, CLI.
+Done: crypto layer, election rules, state machine, saving to disk and encrypted guardian shares, with tests. Not done yet: complaints, XMPP, CLI.
 
 ## Build and test
     cmake -S . -B build && cmake --build build
@@ -27,6 +27,11 @@ Old and new data formats do not work together.
 - Secrets are held in std::string and are not wiped.
 - Only exponentiation is constant-time; other BIGNUM operations are not.
 - Not independently reviewed.
+
+## Guardian shares
+- X25519, HKDF-SHA256 and AES-256-GCM, signed with the sender's Ed25519 key. Not reviewed.
+- If a guardian's long-term encryption key is stolen, old shares sent to that guardian can be read.
+- A bad share is refused, but there is no complaint process yet.
 
 ## Storage
 - Linux/POSIX only. Secrets are readable by the owner only but not encrypted.

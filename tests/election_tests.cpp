@@ -1,5 +1,5 @@
 #include <iostream>
-#include "election.hpp"
+#include "codec.hpp"
 using namespace kast::election;
 namespace kc = kast::crypto;
 
@@ -14,8 +14,10 @@ int main() {
     auto cb = kc::makeOpenSslBackend();
     auto admin = kc::newSigningKey();
     std::vector<kc::SigningKey> gk, vk;
+    std::vector<kc::EncryptionKey> ek;
     Manifest m{"vote", {"admin", admin.publicKey}, {}, {}, {{"Q", {"yes", "no"}, 1}}, 2, 3};
-    for (int i = 0; i < 3; ++i) { gk.push_back(kc::newSigningKey()); m.guardians.push_back({"g" + std::to_string(i), gk[i].publicKey}); }
+    for (int i = 0; i < 3; ++i) { gk.push_back(kc::newSigningKey()); ek.push_back(kc::newEncryptionKey());
+        m.guardians.push_back({"g" + std::to_string(i), gk[i].publicKey, ek[i].publicKey}); }
     for (int i = 0; i < 4; ++i) { vk.push_back(kc::newSigningKey()); m.voters.push_back({"v" + std::to_string(i), vk[i].publicKey}); }
 
     const Blob signature = signManifest(m, admin.secret);
@@ -58,16 +60,36 @@ int main() {
     check(throws([&] { approvedTally(m, c, other, approvals); }), "approvals do not carry over to another record");
 
     std::cout << "\n-- attack: second invite to reuse a guardian secret --\n";
-    Manifest second = m; second.guardians[0] = {"intruder", kc::newSigningKey().publicKey};
+    Manifest second = m; second.guardians[0] = {"intruder", kc::newSigningKey().publicKey, kc::newEncryptionKey().publicKey};
     check(electionId(second) != electionId(m), "second manifest gets another election id");
     check(!cb->checkCommitments({electionId(second), 3, 2}, 2, c[1].body), "first election's data does not work in it");
+
+    std::cout << "\n-- encrypted shares --\n";
+    const Blob plain = cb->shareFor(secrets[0], 2);
+    const SealedShare sealed = sealShare(m, 1, 2, plain, gk[0].secret);
+    check(openShare(m, c, sealed, 2, ek[1].secret) == plain, "recipient reads the share");
+    check(sealed.data.find(plain.substr(0, 64)) == std::string::npos, "share is not visible in the message");
+    check(throws([&] { openShare(m, c, sealed, 3, ek[2].secret); }), "another guardian is refused");
+    check(throws([&] { openShare(m, c, sealed, 2, ek[2].secret); }), "wrong decryption key fails");
+    SealedShare t = sealed; t.data[50] ^= 1;
+    check(throws([&] { openShare(m, c, t, 2, ek[1].secret); }), "changed message is rejected");
+    t = sealed; t.from = 3; t.signature = sealShare(m, 3, 2, plain, gk[2].secret).signature;
+    check(throws([&] { openShare(m, c, t, 2, ek[1].secret); }), "share cannot be passed off as another sender's");
+    check(throws([&] { openShare(m, c, sealShare(m, 1, 2, plain, admin.secret), 2, ek[1].secret); }),
+          "share signed by the collector is rejected");
+    check(throws([&] { openShare(m, c, sealShare(m, 1, 2, cb->shareFor(secrets[0], 3), gk[0].secret), 2, ek[1].secret); }),
+          "wrong share from a real guardian is caught");
+    check(encode(decodeSealedShare(encode(sealed))) == encode(sealed), "sealed share survives encoding");
 
     std::cout << "\n-- whole election --\n";
     const Blob tally = approvedTally(m, c, record, approvals);
     std::vector<kc::GuardianKeys> keys;
     for (int me = 1; me <= 3; ++me) {
         kc::GuardianKeys k{me, secrets[me - 1], {}, bodies};
-        for (auto& secret : secrets) k.shares.push_back(cb->shareFor(secret, me));
+        for (int from = 1; from <= 3; ++from) {
+            auto msg = sealShare(m, from, me, cb->shareFor(secrets[from - 1], me), gk[from - 1].secret);
+            k.shares.push_back(openShare(m, c, msg, me, ek[me - 1].secret));
+        }
         keys.push_back(k);
     }
     const std::vector<int> set{1, 3};

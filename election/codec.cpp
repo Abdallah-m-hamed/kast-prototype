@@ -40,11 +40,11 @@ template <class T> T canonical(T value, const Blob& text) {
 
 Blob encode(const Manifest& m) {
     Blob out;
-    add(out, "kast-manifest-1"); add(out, m.title);
-    add(out, m.admin.name); add(out, m.admin.publicKey);
+    add(out, "kast-manifest-2"); add(out, m.title);
+    add(out, m.admin.name); add(out, m.admin.publicKey); add(out, m.admin.encryptKey);
     for (auto* list : {&m.guardians, &m.voters}) {
         add(out, list->size());
-        for (auto& p : *list) { add(out, p.name); add(out, p.publicKey); }
+        for (auto& p : *list) { add(out, p.name); add(out, p.publicKey); add(out, p.encryptKey); }
     }
     add(out, m.questions.size());
     for (auto& q : m.questions) {
@@ -64,13 +64,18 @@ Blob encode(const Ballot& b) {
     return out;
 }
 
+Blob encode(const SealedShare& s) {
+    Blob out; add(out, std::size_t(s.from)); add(out, std::size_t(s.to)); add(out, s.data); add(out, s.signature);
+    return out;
+}
+
 Manifest decodeManifest(const Blob& text) {
     Reader in(text); Manifest m;
-    if (in.field() != "kast-manifest-1") throw std::runtime_error("unknown manifest version");
+    if (in.field() != "kast-manifest-2") throw std::runtime_error("unknown manifest version");
     m.title = in.field();
-    m.admin.name = in.field(); m.admin.publicKey = in.field();
+    m.admin.name = in.field(); m.admin.publicKey = in.field(); m.admin.encryptKey = in.field();
     for (auto* list : {&m.guardians, &m.voters}) {
-        for (std::size_t n = in.number(); n; --n) { Person p; p.name = in.field(); p.publicKey = in.field(); list->push_back(p); }
+        for (std::size_t n = in.number(); n; --n) { Person p; p.name = in.field(); p.publicKey = in.field(); p.encryptKey = in.field(); list->push_back(p); }
     }
     for (std::size_t n = in.number(1000); n; --n) {
         Question q; q.text = in.field(); q.limit = int(in.number(10000));
@@ -92,5 +97,11 @@ Ballot decodeBallot(const Blob& text) {
     for (std::size_t n = in.number(1000); n; --n) b.pages.push_back(in.field());
     b.signature = in.field(); in.end();
     return canonical(b, text);
+}
+
+SealedShare decodeSealedShare(const Blob& text) {
+    Reader in(text); SealedShare s;
+    s.from = int(in.number(100)); s.to = int(in.number(100)); s.data = in.field(); s.signature = in.field(); in.end();
+    return canonical(s, text);
 }
 }

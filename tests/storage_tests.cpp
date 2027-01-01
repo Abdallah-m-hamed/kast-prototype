@@ -18,8 +18,9 @@ template <class F> static bool throws(F f) { try { f(); } catch (const std::exce
 int main() {
     auto cb = kc::makeOpenSslBackend();
     auto admin = kc::newSigningKey(), guard = kc::newSigningKey();
+    auto box = kc::newEncryptionKey();
     std::vector<kc::SigningKey> vk{kc::newSigningKey(), kc::newSigningKey(), kc::newSigningKey()};
-    Manifest m{"vote", {"admin", admin.publicKey}, {{"g", guard.publicKey}}, {}, {{"Q", {"yes", "no"}, 1}}, 1, 2};
+    Manifest m{"vote", {"admin", admin.publicKey}, {{"g", guard.publicKey, box.publicKey}}, {}, {{"Q", {"yes", "no"}, 1}}, 1, 2};
     for (int i = 0; i < 3; ++i) m.voters.push_back({"v" + std::to_string(i), vk[i].publicKey});
     const Blob sig = signManifest(m, admin.secret);
 
@@ -47,6 +48,7 @@ int main() {
         check(throws([&] { st.acceptBallot(c, makeBallot(m, c, 0, {{1}}, vk[0].secret)); }), "second ballot from a voter is rejected");
         st.saveSecret(secret);
         st.saveProofState("once");
+        st.saveShare(sealShare(m, 1, 1, cb->shareFor(secret, 1), guard.secret));
         st.approve(c, st.ballots(), 1, guard.secret);
     }
     // a restart: everything comes from disk
@@ -58,6 +60,8 @@ int main() {
     check(fs::status(dir / "secret").permissions() == (fs::perms::owner_read | fs::perms::owner_write), "secret is owner-only");
     check(throws([&] { st.approve(c, {b0, b2}, 1, guard.secret); }), "no second record is approved after a restart");
     check(!throws([&] { st.approve(c, {b1, b0}, 1, guard.secret); }), "same record can be approved again");
+    check(openShare(m, c, st.share(1), 1, box.secret) == cb->shareFor(secret, 1), "sealed share survives a restart");
+    check(throws([&] { st.saveShare(sealShare(m, 1, 1, "x", guard.secret)); }), "a received share is never overwritten");
     check(st.takeProofState() == "once" && throws([&] { st.takeProofState(); }), "proof state is used only once");
     st.move(State::Closed);
     check(throws([&] { st.acceptBallot(c, b2); }), "no ballot after closing");

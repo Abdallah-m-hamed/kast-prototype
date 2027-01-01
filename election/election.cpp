@@ -28,6 +28,11 @@ void validManifest(const Manifest& m) {
             need(p.publicKey.size() == 32 && names.insert(p.name).second && keys.insert(p.publicKey).second,
                  "repeated or bad participant");
     }
+    std::set<Blob> encryptKeys;
+    for (auto& g : m.guardians)
+        need(g.encryptKey.size() == 32 && encryptKeys.insert(g.encryptKey).second, "bad guardian encryption key");
+    need(m.admin.encryptKey.empty(), "unexpected encryption key");
+    for (auto& v : m.voters) need(v.encryptKey.empty(), "unexpected encryption key");
     need(!m.questions.empty(), "no questions");
     for (auto& q : m.questions)
         need(q.options.size() >= 2 && q.limit >= 1 && std::size_t(q.limit) <= q.options.size(), "bad question");
@@ -46,6 +51,15 @@ Blob pageContext(const Manifest& m, std::size_t voter, std::size_t question) {
 
 Blob ballotBody(std::size_t voter, const Blobs& pages) {
     Blob out; add(out, voter); for (auto& p : pages) add(out, p); return out;
+}
+
+// election, sender and recipient: a share cannot be moved anywhere else
+Blob shareContext(const Manifest& m, int from, int to) {
+    Blob out; add(out, electionId(m)); add(out, std::size_t(from)); add(out, std::size_t(to)); return out;
+}
+
+Blob shareBody(const SealedShare& s) {
+    Blob out; add(out, std::size_t(s.from)); add(out, std::size_t(s.to)); add(out, s.data); return out;
 }
 
 bool ballotOk(const Manifest& m, const Blob& key, const Ballot& b) {
@@ -100,6 +114,27 @@ Blob jointKey(const Manifest& m, const std::vector<Signed>& commitments) {
         bodies.push_back(c.body);
     }
     return cb->jointKey(setup(m), bodies);
+}
+
+SealedShare sealShare(const Manifest& m, int from, int to, const Blob& share, const Blob& senderSecret) {
+    validManifest(m);
+    const int n = int(m.guardians.size());
+    need(from >= 1 && from <= n && to >= 1 && to <= n, "not a guardian");
+    SealedShare s{from, to, crypto::seal(m.guardians[to - 1].encryptKey, shareContext(m, from, to), share), ""};
+    s.signature = crypto::sign(senderSecret, message(m, "share", shareBody(s)));
+    return s;
+}
+
+Blob openShare(const Manifest& m, const std::vector<Signed>& commitments, const SealedShare& s, int me,
+               const Blob& myDecryptSecret) {
+    jointKey(m, commitments);                      // checks every guardian's signature and proofs
+    need(s.to == me && me >= 1 && std::size_t(me) <= m.guardians.size(), "share is for another guardian");
+    need(s.from >= 1 && std::size_t(s.from) <= m.guardians.size(), "unknown sender");
+    need(crypto::verify(m.guardians[s.from - 1].publicKey, message(m, "share", shareBody(s)), s.signature),
+         "share not signed by the sender");
+    const Blob share = crypto::unseal(myDecryptSecret, shareContext(m, s.from, s.to), s.data);
+    need(cb->checkShare(setup(m), me, s.from, share, commitments[s.from - 1].body), "share does not match commitments");
+    return share;
 }
 
 Ballot makeBallot(const Manifest& m, const std::vector<Signed>& commitments, std::size_t voter,
