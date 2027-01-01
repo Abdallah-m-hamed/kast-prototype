@@ -1,6 +1,5 @@
 #include <iostream>
 #include "codec.hpp"
-#include "join.hpp"
 using namespace kast::election;
 namespace kc = kast::crypto;
 
@@ -75,41 +74,6 @@ int main() {
     Manifest second = m; second.guardians[0] = {"intruder", kc::newSigningKey().publicKey, kc::newEncryptionKey().publicKey};
     check(electionId(second) != electionId(m), "second manifest gets another election id");
     check(!cb->checkCommitments({electionId(second), 3, 2}, 2, c[1].body), "first election's data does not work in it");
-
-    std::cout << "\n-- join links --\n";
-    const Blob msig = signManifest(m, admin.secret);
-    const JoinLink link = parseLink(makeLink(m, code));
-    check(matchesLink(link, m, msig), "link matches its election");
-    check(!matchesLink(link, second, signManifest(second, admin.secret)), "link rejects another election");
-    check(throws([&] { parseLink(makeLink(m, code) + "&x=1"); }), "altered link is rejected");
-    auto joiner = kc::newSigningKey();
-    const JoinRequest req = makeJoinRequest(link, "new@x", joiner.publicKey, joiner.secret);
-    Roster roster;
-    check(join(m, roster, req, "new@x", 100) == JoinResult::Waiting && roster.voters.empty(), "approval mode: request waits");
-    check(throws([&] { join(m, roster, req, "new@x", 100); }), "same request twice is refused");
-    approve(m, roster, "new@x");
-    check(roster.voters.size() == 1 && roster.pending.empty(), "admin approves the voter");
-    check(decodeRoster(encode(roster)).voters.size() == 1, "roster survives encoding");
-    Roster empty;
-    check(throws([&] { join(m, empty, req, "other@x", 100); }), "forwarded request from another account is refused");
-    JoinRequest wrong = req; wrong.code = kc::randomHex(16);
-    check(throws([&] { join(m, empty, wrong, "new@x", 100); }), "wrong code is refused");
-
-    Manifest open = m; open.join = {JoinMode::Automatic, "x", 1000, 3, kc::sha256Hex(code)};
-    const JoinLink link2 = parseLink(makeLink(open, code));
-    auto ask = [&](Roster& r, const std::string& who, std::int64_t now) {
-        auto k = kc::newSigningKey();
-        return join(open, r, makeJoinRequest(link2, who, k.publicKey, k.secret), who, now);
-    };
-    Roster r2;
-    check(ask(r2, "a@x", 100) == JoinResult::Joined, "automatic mode: voter joins at once");
-    check(throws([&] { ask(r2, "a@x", 100); }), "one account cannot join twice");
-    check(throws([&] { ask(r2, "b@evil", 100); }), "other domain is refused");
-    check(throws([&] { ask(r2, "b@x", 1001); }), "expired link is refused");
-    ask(r2, "b@x", 100); ask(r2, "c@x", 100);
-    check(throws([&] { ask(r2, "d@x", 100); }), "full election refuses more voters");
-    Manifest unsafe = open; unsafe.join.domain = "";
-    check(throws([&] { signManifest(unsafe, admin.secret); }), "automatic mode requires a domain");
 
     std::cout << "\n-- encrypted shares --\n";
     const Blob plain = cb->shareFor(secrets[0], 2);

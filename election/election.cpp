@@ -3,7 +3,6 @@
 #include <set>
 #include <stdexcept>
 #include "codec.hpp"
-#include "join.hpp"
 
 namespace kast::election {
 
@@ -18,6 +17,13 @@ void need(bool ok, const char* why) {
 // length before every field, so two different inputs never look the same
 void add(Blob& out, const Blob& field) { out += std::to_string(field.size()) + ":" + field; }
 void add(Blob& out, std::size_t v) { add(out, std::to_string(v)); }
+
+// empty domain: any server
+bool inDomain(const std::string& domain, const std::string& name) {
+    if (domain.empty()) return true;
+    auto at = name.find('@');
+    return at != std::string::npos && name.substr(at + 1) == domain;
+}
 
 void validManifest(const Manifest& m) {
     need(!m.guardians.empty() && m.guardians.size() <= 100, "bad number of guardians");

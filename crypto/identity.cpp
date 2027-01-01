@@ -121,53 +121,6 @@ std::string unseal(const std::string& secret, const std::string& context, const 
     return out;
 }
 
-namespace {
-
-const std::string backupMagic = "KASTBK1\n";
-
-std::string passwordKey(const std::string& password, const std::string& salt) {
-    std::string key(32, '\0');
-    need(EVP_PBE_scrypt(password.data(), password.size(), bytes(salt), salt.size(),
-                        std::uint64_t(1) << 17, 8, 1, std::uint64_t(256) << 20, bytes(key), key.size()) == 1);
-    return key;
-}
-}
-
-// layout: magic (8), salt (16), nonce (12), ciphertext, tag (16). The first 36 bytes are authenticated.
-std::string sealWithPassword(const std::string& password, const std::string& plain) {
-    need(password.size() >= 12 && !plain.empty() && plain.size() < 64000000);
-    std::string salt(16, '\0'), nonce(12, '\0'), out(plain.size(), '\0'), tag(16, '\0');
-    need(RAND_bytes(bytes(salt), 16) == 1 && RAND_bytes(bytes(nonce), 12) == 1);
-    const std::string head = backupMagic + salt + nonce;
-    std::string key = passwordKey(password, salt);
-    Aes c(EVP_CIPHER_CTX_new(), EVP_CIPHER_CTX_free);
-    int n = 0, last = 0;
-    need(c && EVP_EncryptInit_ex(c.get(), EVP_aes_256_gcm(), nullptr, bytes(key), bytes(nonce)) == 1
-         && EVP_EncryptUpdate(c.get(), nullptr, &n, bytes(head), int(head.size())) == 1
-         && EVP_EncryptUpdate(c.get(), bytes(out), &n, bytes(plain), int(plain.size())) == 1
-         && EVP_EncryptFinal_ex(c.get(), bytes(out) + n, &last) == 1
-         && EVP_CIPHER_CTX_ctrl(c.get(), EVP_CTRL_GCM_GET_TAG, 16, bytes(tag)) == 1);
-    OPENSSL_cleanse(&key[0], key.size());
-    return head + out + tag;
-}
-
-std::string unsealWithPassword(const std::string& password, const std::string& sealed) {
-    need(sealed.size() > 52 && sealed.size() < 64000100 && sealed.compare(0, 8, backupMagic) == 0);
-    const std::string head = sealed.substr(0, 36), salt = sealed.substr(8, 16), nonce = sealed.substr(24, 12),
-                      body = sealed.substr(36, sealed.size() - 52);
-    std::string tag = sealed.substr(sealed.size() - 16), out(body.size(), '\0');
-    std::string key = passwordKey(password, salt);
-    Aes c(EVP_CIPHER_CTX_new(), EVP_CIPHER_CTX_free);
-    int n = 0, last = 0;
-    need(c && EVP_DecryptInit_ex(c.get(), EVP_aes_256_gcm(), nullptr, bytes(key), bytes(nonce)) == 1
-         && EVP_DecryptUpdate(c.get(), nullptr, &n, bytes(head), int(head.size())) == 1
-         && EVP_DecryptUpdate(c.get(), bytes(out), &n, bytes(body), int(body.size())) == 1
-         && EVP_CIPHER_CTX_ctrl(c.get(), EVP_CTRL_GCM_SET_TAG, 16, bytes(tag)) == 1
-         && EVP_DecryptFinal_ex(c.get(), bytes(out) + n, &last) == 1);
-    OPENSSL_cleanse(&key[0], key.size());
-    return out;
-}
-
 std::string randomHex(std::size_t count) {
     need(count > 0 && count <= 64);
     std::string raw(count, '\0'), out;

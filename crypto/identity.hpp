@@ -22,11 +22,6 @@ std::string seal(const std::string& recipient, const std::string& context, const
 
 std::string unseal(const std::string& secret, const std::string& context, const std::string& sealed);
 
-// a file locked with a password: scrypt (slow on purpose), then AES-256-GCM
-std::string sealWithPassword(const std::string& password, const std::string& plain);
-
-std::string unsealWithPassword(const std::string& password, const std::string& sealed); // throws if wrong or changed
-
 std::string randomHex(std::size_t bytes);
 
 std::string sha256Hex(const std::string& data);

@@ -1,7 +1,4 @@
 build/
-private/
-outbox/
-parts/
-*.log
 cmake-build-*/
 .idea/
+*.record
